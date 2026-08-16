@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>金魚すくいゲーム・互換版</title>
+<style>
+html,body{margin:0;min-height:100%;background:#07324a;color:#fff;font-family:Arial,"Hiragino Kaku Gothic ProN","Yu Gothic",sans-serif}
+*{box-sizing:border-box}
+body{padding:12px;background:linear-gradient(145deg,#0b4b68,#05283d)}
+.wrap{width:100%;max-width:900px;margin:0 auto}
+.title{margin:4px 0 10px;text-align:center;font-size:clamp(26px,6vw,48px);letter-spacing:.12em;color:#fff5ca;text-shadow:0 3px #a92f26}
+.board{background:#fff7dc;border:5px solid #e34234;border-radius:18px;padding:10px;box-shadow:0 10px 30px rgba(0,0,0,.3)}
+.hud{display:flex;gap:8px;margin-bottom:9px;color:#163447;font-weight:bold}
+.box{flex:1;min-width:0;background:#fff;border:2px solid #e4c978;border-radius:10px;padding:7px;text-align:center}
+.label{display:block;font-size:11px;color:#61717c}.value{display:block;font-size:21px;color:#b62e25;font-variant-numeric:tabular-nums}
+.game{position:relative;width:100%;height:min(64vh,560px);min-height:390px;overflow:hidden;border-radius:12px;background:#1185a3;border:3px solid #075d78}
+canvas{display:block;width:100%;height:100%;touch-action:none;background:#1185a3}
+.cover{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:18px;background:rgba(2,36,53,.62);z-index:5}
+.card{width:min(430px,94%);padding:24px 18px;text-align:center;color:#183748;background:#fffdf2;border:5px solid #e34234;border-radius:20px;box-shadow:0 12px 30px rgba(0,0,0,.3)}
+.card h2{margin:0 0 12px;color:#b62e25;font-size:clamp(24px,7vw,38px)}
+.card p{font-size:14px;line-height:1.7;margin:0 0 17px}
+button{border:0;border-radius:999px;padding:13px 30px;background:#e34234;color:#fff;font-weight:bold;font-size:17px;box-shadow:0 5px #9e281f;cursor:pointer}
+button:active{transform:translateY(4px);box-shadow:0 1px #9e281f}button:focus{outline:4px solid #ffd866;outline-offset:3px}
+.help{margin:9px 3px 0;text-align:center;color:#24495c;font-size:12px;font-weight:bold}.scoreline{display:none;margin:8px 0 15px;font-size:16px}.scoreline strong{font-size:36px;color:#e34234}
+#error{display:none;padding:15px;background:#fff;color:#9e281f;font-weight:bold;text-align:center}
+@media(max-width:520px){body{padding:6px}.board{padding:6px;border-width:3px}.hud{gap:4px}.box{padding:5px 2px}.label{font-size:9px}.value{font-size:17px}.game{min-height:410px;height:67vh}}
+</style>
+</head>
+<body>
+<main class="wrap">
+<h1 class="title">金魚すくい</h1>
+<section class="board">
+<div class="hud">
+ <div class="box"><span class="label">得点</span><span id="score" class="value">0</span></div>
+ <div class="box"><span class="label">残り時間</span><span id="time" class="value">60</span></div>
+ <div class="box"><span class="label">すくった数</span><span id="caught" class="value">0</span></div>
+ <div class="box"><span class="label">ポイ</span><span id="life" class="value">100</span></div>
+</div>
+<div id="gameArea" class="game">
+ <canvas id="canvas" width="800" height="500">このブラウザではゲーム画面を表示できません。</canvas>
+ <div id="cover" class="cover">
+  <div class="card">
+   <h2 id="coverTitle">金魚をすくおう！</h2>
+   <p id="coverText">ポイを金魚に重ね、押したまま追いかけます。輪の中に入ったら指またはマウスを離してください。</p>
+   <div id="scoreline" class="scoreline"><strong id="finalScore">0</strong> 点</div>
+   <button id="start" type="button">ゲームをはじめる</button>
+  </div>
+ </div>
+ <div id="error">ゲームを読み込めませんでした。Chrome、Safari、Edgeなどのブラウザで開いてください。</div>
+</div>
+<div class="help">操作：金魚にポイを重ねる → 押したまま追う → 離してすくう</div>
+</section>
+<noscript><p style="background:white;color:#b62e25;padding:15px;text-align:center">遊ぶにはJavaScriptを有効にしてください。</p></noscript>
+</main>
+<script>
+(function(){
+'use strict';
+try{
+var canvas=document.getElementById('canvas');
+var ctx=canvas.getContext('2d');
+if(!ctx){throw new Error('canvas unavailable');}
+var area=document.getElementById('gameArea');
+var cover=document.getElementById('cover');
+var startBtn=document.getElementById('start');
+var coverTitle=document.getElementById('coverTitle');
+var coverText=document.getElementById('coverText');
+var scoreline=document.getElementById('scoreline');
+var finalScore=document.getElementById('finalScore');
+var scoreNode=document.getElementById('score');
+var timeNode=document.getElementById('time');
+var caughtNode=document.getElementById('caught');
+var lifeNode=document.getElementById('life');
+var W=800,H=500,scaleX=1,scaleY=1;
+var fish=[],rings=[],score=0,caught=0,life=100,time=60,running=false,last=0,endTime=0;
+var pointer={x:400,y:250,down:false,visible:true,wet:0};
+var colors=[
+ {body:'#ef493c',belly:'#ffb07d',point:100,speed:1.0,size:18,name:'赤金魚'},
+ {body:'#f47a24',belly:'#ffd66b',point:180,speed:.85,size:23,name:'琉金'},
+ {body:'#fff7e7',belly:'#ef5949',point:250,speed:1.2,size:20,name:'白金魚'},
+ {body:'#f4c542',belly:'#fff09b',point:500,speed:1.55,size:19,name:'金の金魚'}
+];
+function random(a,b){return a+Math.random()*(b-a);}
+function choose(){var n=Math.random();if(n<.70)return colors[0];if(n<.90)return colors[1];if(n<.98)return colors[2];return colors[3];}
+function resize(){
+ var r=area.getBoundingClientRect();var d=Math.min(window.devicePixelRatio||1,2);
+ W=Math.max(300,r.width);H=Math.max(300,r.height);canvas.width=Math.floor(W*d);canvas.height=Math.floor(H*d);canvas.style.width=W+'px';canvas.style.height=H+'px';
+ ctx.setTransform(d,0,0,d,0,0);scaleX=W/r.width;scaleY=H/r.height;
+}
+function newFish(inside){
+ var t=choose(),dir=Math.random()<.5?1:-1;
+ fish.push({t:t,x:inside?random(40,W-40):(dir>0?-45:W+45),y:random(55,H-40),vx:dir*random(35,58)*t.speed,vy:random(-12,12),phase:random(0,6.28),gone:false});
+}
+function reset(){
+ score=0;caught=0;life=100;time=60;fish=[];rings=[];pointer.down=false;pointer.wet=0;
+ for(var i=0;i<13;i++)newFish(true);endTime=Date.now()+60000;updateHud();
+}
+function updateHud(){scoreNode.innerHTML=String(score);timeNode.innerHTML=String(Math.max(0,Math.ceil(time)));caughtNode.innerHTML=String(caught);lifeNode.innerHTML=String(Math.max(0,Math.round(life)));}
+function begin(){reset();running=true;cover.style.display='none';last=Date.now();window.requestAnimationFrame(loop);}
+function finish(reason){
+ running=false;pointer.down=false;finalScore.innerHTML=String(score);scoreline.style.display='block';coverTitle.innerHTML=reason==='life'?'ポイが破れた！':'お時間です！';coverText.innerHTML=caught+'匹すくいました。もう一度挑戦して記録を伸ばそう！';startBtn.innerHTML='もう一度あそぶ';cover.style.display='flex';
+}
+startBtn.onclick=begin;
+function getPos(e){
+ var r=canvas.getBoundingClientRect();var source=(e.touches&&e.touches.length)?e.touches[0]:e;
+ pointer.x=(source.clientX-r.left)*(W/r.width);pointer.y=(source.clientY-r.top)*(H/r.height);pointer.visible=true;
+}
+function down(e){if(!running)return;getPos(e);pointer.down=true;pointer.wet=0;rings.push({x:pointer.x,y:pointer.y,r:12,a:1});if(e.cancelable)e.preventDefault();}
+function move(e){getPos(e);if(pointer.down&&e.cancelable)e.preventDefault();}
+function up(e){if(!running||!pointer.down)return;if(e&&e.changedTouches&&e.changedTouches.length){var r=canvas.getBoundingClientRect();pointer.x=(e.changedTouches[0].clientX-r.left)*(W/r.width);pointer.y=(e.changedTouches[0].clientY-r.top)*(H/r.height);}scoop();pointer.down=false;pointer.wet=0;if(e&&e.cancelable)e.preventDefault();}
+canvas.addEventListener('mousedown',down,false);window.addEventListener('mousemove',move,false);window.addEventListener('mouseup',up,false);
+canvas.addEventListener('touchstart',down,{passive:false});canvas.addEventListener('touchmove',move,{passive:false});canvas.addEventListener('touchend',up,{passive:false});
+function scoop(){
+ var radius=42,best=null,bestD=9999;
+ for(var i=0;i<fish.length;i++){if(fish[i].gone)continue;var dx=fish[i].x-pointer.x,dy=fish[i].y-pointer.y,d=Math.sqrt(dx*dx+dy*dy);if(d<radius&&d<bestD){best=fish[i];bestD=d;}}
+ rings.push({x:pointer.x,y:pointer.y,r:18,a:1});
+ if(!best){life-=3;updateHud();return;}
+ var chance=.90-(best.t.size-18)*.018-pointer.wet*.025;
+ life-=8+(best.t.size-17)*.6+pointer.wet*1.5;
+ if(Math.random()<chance){best.gone=true;score+=best.t.point;caught++;}
+ else{best.vx*=-1.5;best.vy=random(-70,70);}
+ updateHud();if(life<=0)setTimeout(function(){finish('life');},100);
+}
+function update(dt){
+ time=(endTime-Date.now())/1000;if(time<=0){time=0;updateHud();finish('time');return;}
+ if(pointer.down){pointer.wet+=dt;life-=dt*(2.2+pointer.wet*.4);if(Math.random()<dt*7)rings.push({x:pointer.x+random(-18,18),y:pointer.y+random(-18,18),r:5,a:.7});if(life<=0){updateHud();finish('life');return;}}
+ for(var i=0;i<fish.length;i++){
+  var f=fish[i];if(f.gone){f.y-=150*dt;continue;}f.phase+=dt*5;f.x+=f.vx*dt;f.y+=f.vy*dt+Math.sin(f.phase)*7*dt;
+  if(pointer.down){var dx=f.x-pointer.x,dy=f.y-pointer.y,d=Math.sqrt(dx*dx+dy*dy);if(d<95&&d>1){f.x+=dx/d*35*dt;f.y+=dy/d*35*dt;}}
+  if(f.x<-55)f.x=W+50;if(f.x>W+55)f.x=-50;if(f.y<35){f.y=35;f.vy=Math.abs(f.vy);}if(f.y>H-30){f.y=H-30;f.vy=-Math.abs(f.vy);}
+ }
+ fish=fish.filter(function(f){return !f.gone||f.y>-60;});
+ if(fish.length<13)newFish(false);
+ for(var j=0;j<rings.length;j++){rings[j].r+=40*dt;rings[j].a-=dt*1.4;}rings=rings.filter(function(r){return r.a>0;});updateHud();
+}
+function drawFish(f){
+ var s=f.t.size,dir=f.vx>=0?1:-1;ctx.save();ctx.translate(f.x,f.y);ctx.scale(dir,1);ctx.rotate(Math.atan2(f.vy,Math.abs(f.vx))*.25);
+ ctx.fillStyle=f.t.body;ctx.beginPath();ctx.moveTo(-s*.8,0);ctx.lineTo(-s*1.8,-s*.75);ctx.lineTo(-s*1.5,0);ctx.lineTo(-s*1.8,s*.75);ctx.closePath();ctx.fill();
+ var g=ctx.createLinearGradient(0,-s,0,s);g.addColorStop(0,f.t.body);g.addColorStop(1,f.t.belly);ctx.fillStyle=g;ctx.beginPath();ctx.ellipse(0,0,s*1.25,s*.68,0,0,Math.PI*2);ctx.fill();
+ ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s*.72,-s*.18,s*.16,0,Math.PI*2);ctx.fill();ctx.fillStyle='#152a34';ctx.beginPath();ctx.arc(s*.76,-s*.18,s*.08,0,Math.PI*2);ctx.fill();ctx.restore();
+}
+function drawPoi(){
+ var r=42;ctx.save();ctx.translate(pointer.x,pointer.y);ctx.lineCap='round';ctx.strokeStyle='#d5b470';ctx.lineWidth=11;ctx.beginPath();ctx.moveTo(29,29);ctx.lineTo(105,105);ctx.stroke();ctx.fillStyle=pointer.down?'rgba(245,255,240,.35)':'rgba(255,250,220,.8)';ctx.beginPath();ctx.arc(0,0,r-5,0,Math.PI*2);ctx.fill();ctx.strokeStyle=life<25?'#d33b32':'#f7e7b0';ctx.lineWidth=8;ctx.beginPath();ctx.arc(0,0,r,0,Math.PI*2);ctx.stroke();ctx.strokeStyle='#775133';ctx.lineWidth=2;ctx.beginPath();ctx.arc(0,0,r+3,0,Math.PI*2);ctx.stroke();ctx.restore();
+}
+function draw(){
+ var g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#19a1b8');g.addColorStop(1,'#08728c');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ ctx.strokeStyle='rgba(220,253,255,.16)';ctx.lineWidth=1;for(var y=25;y<H;y+=38){ctx.beginPath();for(var x=-20;x<W+20;x+=10){var yy=y+Math.sin(x*.03+Date.now()*.001+y)*4;if(x===-20)ctx.moveTo(x,yy);else ctx.lineTo(x,yy);}ctx.stroke();}
+ fish.sort(function(a,b){return a.y-b.y;});for(var i=0;i<fish.length;i++)drawFish(fish[i]);
+ for(var j=0;j<rings.length;j++){ctx.globalAlpha=rings[j].a;ctx.strokeStyle='#e7ffff';ctx.lineWidth=2;ctx.beginPath();ctx.ellipse(rings[j].x,rings[j].y,rings[j].r,rings[j].r*.45,0,0,Math.PI*2);ctx.stroke();ctx.globalAlpha=1;}
+ if(pointer.visible)drawPoi();
+}
+function loop(){if(!running)return;var now=Date.now(),dt=Math.min(.04,(now-last)/1000);last=now;update(dt);draw();if(running)window.requestAnimationFrame(loop);}
+function idle(){if(!running){for(var i=0;i<fish.length;i++){var f=fish[i];f.x+=f.vx*.004;f.phase+=.02;if(f.x<-55)f.x=W+50;if(f.x>W+55)f.x=-50;}draw();window.requestAnimationFrame(idle);}}
+window.addEventListener('resize',resize,false);resize();for(var i=0;i<13;i++)newFish(true);idle();
+}catch(err){document.getElementById('error').style.display='block';document.getElementById('cover').style.display='none';}
+})();
+</script>
+</body>
+</html>
